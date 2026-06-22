@@ -1,0 +1,25 @@
+# Changelog
+
+## 0.1.0 - 2026-06-22
+
+Initial working release.
+
+### Added
+
+- FastAPI service with health and version endpoints
+- Active stream session management by YouTube `video_id`
+- Sponsor capture webhook at `POST /capture` and `POST /captures`
+- Background YouTube polling for capture windows
+- SQLite persistence for sessions, advertisers, captures, and samples
+- Capture summary metrics for viewers, views, likes, and comments
+- Dockerfile and Docker Compose support
+- Makefile shortcuts for local, Docker, and 1Password-backed runs
+- 1Password CLI support for resolving `YOUTUBE_API_KEY`
+- README and user guide
+
+### Known Limits
+
+- `channel_id` to live `video_id` lookup is not implemented yet
+- CSV export is not implemented yet
+- Google Sheets export is not implemented yet
+- Capture jobs run in-process rather than through a durable queue

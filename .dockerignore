@@ -1,0 +1,13 @@
+.data/
+.env
+.git/
+.pytest_cache/
+.venv/
+venv/
+__pycache__/
+*.pyc
+build/
+dist/
+*.egg-info/
+youtube_stats.db
+*.db

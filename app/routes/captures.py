@@ -1,0 +1,95 @@
+import asyncio
+
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.config import settings
+from app.db.database import get_db
+from app.db.models import Capture, CaptureStatus, SessionStatus, Sample, StreamSession
+from app.schemas.capture import CaptureAcceptedResponse, CaptureCreateRequest, CaptureResponse, CaptureSummary
+from app.services.capture import CaptureService
+
+router = APIRouter(prefix="/captures", tags=["captures"])
+compat_router = APIRouter(tags=["captures"])
+capture_service = CaptureService()
+
+
+@router.post("", response_model=CaptureAcceptedResponse, status_code=202)
+async def create_capture(
+    payload: CaptureCreateRequest, db: Session = Depends(get_db)
+) -> CaptureAcceptedResponse:
+    existing = db.scalar(select(Capture).where(Capture.event_id == payload.event_id))
+    if existing is not None:
+        return CaptureAcceptedResponse(
+            id=existing.id,
+            event_id=existing.event_id,
+            status=existing.status,
+        )
+
+    session = db.scalar(select(StreamSession).where(StreamSession.status == SessionStatus.ACTIVE.value))
+    if session is None:
+        raise HTTPException(status_code=409, detail="No active stream session.")
+
+    capture_service.ensure_advertiser(payload.advertiser_id)
+    capture = Capture(
+        session_id=session.id,
+        advertiser_id=payload.advertiser_id,
+        event_id=payload.event_id,
+        ad_label=payload.ad_label,
+        note=payload.note,
+        window_seconds=settings.capture_window_seconds,
+        poll_interval_seconds=settings.poll_interval_seconds,
+        status=CaptureStatus.PENDING.value,
+    )
+    db.add(capture)
+    db.commit()
+    db.refresh(capture)
+
+    asyncio.create_task(capture_service.run_capture(capture.id))
+
+    return CaptureAcceptedResponse(
+        id=capture.id,
+        event_id=capture.event_id,
+        status=capture.status,
+    )
+
+
+@compat_router.post("/capture", response_model=CaptureAcceptedResponse, status_code=202)
+async def create_capture_compat(
+    payload: CaptureCreateRequest, db: Session = Depends(get_db)
+) -> CaptureAcceptedResponse:
+    return await create_capture(payload, db)
+
+
+@router.get("/{capture_id}", response_model=CaptureResponse)
+def get_capture(capture_id: int, db: Session = Depends(get_db)) -> CaptureResponse:
+    capture = db.get(Capture, capture_id)
+    if capture is None:
+        raise HTTPException(status_code=404, detail="Capture not found.")
+
+    sample_count = db.scalar(select(func.count()).select_from(Sample).where(Sample.capture_id == capture.id)) or 0
+    return CaptureResponse(
+        id=capture.id,
+        session_id=capture.session_id,
+        advertiser_id=capture.advertiser_id,
+        event_id=capture.event_id,
+        ad_label=capture.ad_label,
+        note=capture.note,
+        fired_at=capture.fired_at,
+        window_seconds=capture.window_seconds,
+        poll_interval_seconds=capture.poll_interval_seconds,
+        status=capture.status,
+        error_message=capture.error_message,
+        summary=CaptureSummary(
+            viewers_start=capture.viewers_start,
+            viewers_peak=capture.viewers_peak,
+            viewers_avg=capture.viewers_avg,
+            viewers_end=capture.viewers_end,
+            viewers_delta=capture.viewers_delta,
+            views_gained=capture.views_gained,
+            likes_gained=capture.likes_gained,
+            comments_gained=capture.comments_gained,
+        ),
+        sample_count=sample_count,
+    )
