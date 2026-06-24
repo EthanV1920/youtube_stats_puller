@@ -1,15 +1,17 @@
 [project]
 name = "youtube-stats-puller"
-version = "0.1.0"
+version = "0.2.0"
 description = "Capture YouTube live stats around sponsor ad events."
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
   "fastapi>=0.115.0,<1.0.0",
+  "google-api-python-client>=2.150.0,<3.0.0",
+  "google-auth>=2.35.0,<3.0.0",
   "httpx>=0.28.0,<1.0.0",
   "pydantic-settings>=2.3.0,<3.0.0",
   "sqlalchemy>=2.0.31,<3.0.0",
-  "uvicorn[standard]>=0.30.1,<1.0.0",
+  "uvicorn>=0.30.1,<1.0.0",
 ]
 
 [project.optional-dependencies]

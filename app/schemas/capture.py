@@ -5,7 +5,7 @@ from pydantic import BaseModel, Field
 
 class CaptureCreateRequest(BaseModel):
     advertiser_id: str = Field(min_length=1, max_length=64)
-    event_id: str = Field(min_length=1, max_length=128)
+    event_id: str | None = Field(default=None, min_length=1, max_length=128)
     ad_label: str | None = Field(default=None, max_length=255)
     note: str | None = None
 
@@ -33,6 +33,7 @@ class CaptureResponse(BaseModel):
     poll_interval_seconds: int
     status: str
     error_message: str | None
+    exported_at: datetime | None
     summary: CaptureSummary
     sample_count: int = 0
 

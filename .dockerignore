@@ -3,6 +3,7 @@
 .git/
 .pytest_cache/
 .venv/
+secrets/
 venv/
 __pycache__/
 *.pyc

@@ -5,6 +5,7 @@ __pycache__/
 *.pyc
 .env
 .data/
+secrets/
 dist/
 build/
 *.egg-info/

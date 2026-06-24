@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import asyncio
+import logging
+from datetime import datetime, timezone
 from statistics import mean
 
 from sqlalchemy import select
@@ -8,12 +10,16 @@ from sqlalchemy import select
 from app.config import settings
 from app.db.database import SessionLocal
 from app.db.models import Advertiser, Capture, CaptureStatus, Sample, StreamSession
+from app.services.sheets import GoogleSheetsService
 from app.services.youtube import YouTubeService
+
+logger = logging.getLogger(__name__)
 
 
 class CaptureService:
     def __init__(self) -> None:
         self.youtube = YouTubeService()
+        self.sheets = GoogleSheetsService()
 
     async def run_capture(self, capture_id: int) -> None:
         db = SessionLocal()
@@ -25,6 +31,7 @@ class CaptureService:
             capture.status = CaptureStatus.RUNNING.value
             db.commit()
             db.refresh(capture)
+            logger.info("started capture capture_id=%s", capture.id)
 
             session = db.get(StreamSession, capture.session_id)
             if session is None:
@@ -49,6 +56,16 @@ class CaptureService:
                 )
                 db.add(sample)
                 db.commit()
+                db.refresh(sample)
+                logger.info(
+                    "stored sample capture_id=%s sample_id=%s offset_seconds=%s concurrent_viewers=%s",
+                    capture.id,
+                    sample.id,
+                    sample.offset_seconds,
+                    sample.concurrent_viewers,
+                )
+
+                self._try_sheet_write(lambda: self.sheets.append_sample(session, capture, sample))
 
                 if offset != capture.window_seconds:
                     await asyncio.sleep(capture.poll_interval_seconds)
@@ -58,6 +75,27 @@ class CaptureService:
             capture.status = CaptureStatus.COMPLETED.value
             capture.error_message = None
             db.commit()
+            db.refresh(capture)
+            logger.info(
+                "completed capture capture_id=%s viewers_start=%s viewers_peak=%s viewers_avg=%s viewers_end=%s",
+                capture.id,
+                capture.viewers_start,
+                capture.viewers_peak,
+                capture.viewers_avg,
+                capture.viewers_end,
+            )
+            exported = self._try_sheet_write(lambda: self.sheets.append_capture(session, capture))
+            if exported:
+                capture.exported_at = datetime.now(timezone.utc)
+                db.commit()
+                db.refresh(capture)
+            latest_sample = db.scalars(
+                select(Sample)
+                .where(Sample.capture_id == capture.id)
+                .order_by(Sample.offset_seconds.desc())
+                .limit(1)
+            ).first()
+            self._try_sheet_write(lambda: self.sheets.update_current(session, capture, latest_sample))
         except Exception as exc:
             db.rollback()
             capture = db.get(Capture, capture_id)
@@ -65,8 +103,18 @@ class CaptureService:
                 capture.status = CaptureStatus.FAILED.value
                 capture.error_message = str(exc)
                 db.commit()
+                logger.exception("failed capture capture_id=%s error=%s", capture.id, exc)
         finally:
             db.close()
+
+    def _try_sheet_write(self, action) -> bool:
+        try:
+            action()
+            return True
+        except Exception:
+            # Sheets is live reporting only. SQLite remains the source of truth.
+            logger.exception("failed sheets write")
+            return False
 
     def ensure_advertiser(self, advertiser_id: str) -> None:
         db = SessionLocal()

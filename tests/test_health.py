@@ -16,5 +16,5 @@ def test_version() -> None:
     assert response.status_code == 200
     assert response.json() == {
         "name": "youtube-stats-puller",
-        "version": "0.1.0",
+        "version": "0.2.0",
     }

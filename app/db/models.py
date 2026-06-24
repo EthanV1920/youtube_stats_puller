@@ -27,6 +27,7 @@ class StreamSession(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     video_id: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
     channel_id: Mapped[str | None] = mapped_column(String(64))
+    google_sheet_id: Mapped[str | None] = mapped_column(String(128))
     video_title: Mapped[str | None] = mapped_column(String(255))
     channel_title: Mapped[str | None] = mapped_column(String(255))
     started_at: Mapped[datetime] = mapped_column(
@@ -55,7 +56,7 @@ class Capture(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     session_id: Mapped[int] = mapped_column(ForeignKey("stream_sessions.id"), index=True)
     advertiser_id: Mapped[str] = mapped_column(ForeignKey("advertisers.id"), index=True)
-    event_id: Mapped[str] = mapped_column(String(128), unique=True, index=True)
+    event_id: Mapped[str] = mapped_column(String(128), index=True)
     ad_label: Mapped[str | None] = mapped_column(String(255))
     note: Mapped[str | None] = mapped_column(Text)
     fired_at: Mapped[datetime] = mapped_column(

@@ -1,50 +1,27 @@
-# Release 0.1.0
+# Release 0.2.0
 
-This is the first usable release of YouTube Live Sponsor Stats.
+This release adds live Google Sheets reporting and the session lifecycle needed for deployment.
 
 ## What Is Included
 
-- Start a stream session with a YouTube live `video_id`
-- Fire sponsor capture events from Companion or curl
-- Poll YouTube live stats during the capture window
-- Store raw samples and computed summaries in SQLite
-- Run locally, with Docker Compose, or with 1Password-backed secrets
+- Attach a Google spreadsheet ID when starting a stream session
+- Create and update `sessions`, `samples`, `captures`, and `current` tabs
+- Append live sample rows while captures are running
+- Append final sponsor capture summaries
+- End sessions through `POST /session/end`
+- Reuse the same Companion webhook payload repeatedly
+- Track every capture using its auto-incrementing numeric `id`
+- View lifecycle and failure logs through Docker or Portainer
 
 ## Package Commands
 
-Run tests:
-
 ```bash
 make test
-```
-
-Build Python release artifacts:
-
-```bash
 make package
-```
-
-Build the Docker image:
-
-```bash
 make docker-build
 ```
 
-Start with Docker Compose:
-
-```bash
-make docker-up
-```
-
-Start with 1Password-backed secrets:
-
-```bash
-make docker-up-op
-```
-
 ## Release Verification
-
-After starting the service, verify:
 
 ```bash
 curl http://127.0.0.1:8000/health
@@ -54,5 +31,12 @@ curl http://127.0.0.1:8000/version
 Expected version response:
 
 ```json
-{"name":"youtube-stats-puller","version":"0.1.0"}
+{"name":"youtube-stats-puller","version":"0.2.0"}
 ```
+
+## Deployment Notes
+
+- Persist `/app-data`.
+- Mount the Google service account JSON read-only under `/app-secrets`.
+- Set `GOOGLE_APPLICATION_CREDENTIALS=/app-secrets/service-account.json`.
+- Keep the service behind LAN, VPN, firewall, or authenticated reverse proxy access.

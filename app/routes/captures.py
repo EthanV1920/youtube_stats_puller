@@ -1,4 +1,6 @@
 import asyncio
+import logging
+from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, select
@@ -13,29 +15,23 @@ from app.services.capture import CaptureService
 router = APIRouter(prefix="/captures", tags=["captures"])
 compat_router = APIRouter(tags=["captures"])
 capture_service = CaptureService()
+logger = logging.getLogger(__name__)
 
 
 @router.post("", response_model=CaptureAcceptedResponse, status_code=202)
 async def create_capture(
     payload: CaptureCreateRequest, db: Session = Depends(get_db)
 ) -> CaptureAcceptedResponse:
-    existing = db.scalar(select(Capture).where(Capture.event_id == payload.event_id))
-    if existing is not None:
-        return CaptureAcceptedResponse(
-            id=existing.id,
-            event_id=existing.event_id,
-            status=existing.status,
-        )
-
     session = db.scalar(select(StreamSession).where(StreamSession.status == SessionStatus.ACTIVE.value))
     if session is None:
+        logger.warning("capture rejected no active session advertiser_id=%s event_id=%s", payload.advertiser_id, payload.event_id)
         raise HTTPException(status_code=409, detail="No active stream session.")
 
     capture_service.ensure_advertiser(payload.advertiser_id)
     capture = Capture(
         session_id=session.id,
         advertiser_id=payload.advertiser_id,
-        event_id=payload.event_id,
+        event_id=payload.event_id or f"capture-{uuid4().hex}",
         ad_label=payload.ad_label,
         note=payload.note,
         window_seconds=settings.capture_window_seconds,
@@ -45,6 +41,13 @@ async def create_capture(
     db.add(capture)
     db.commit()
     db.refresh(capture)
+    logger.info(
+        "created capture capture_id=%s session_id=%s advertiser_id=%s event_id=%s",
+        capture.id,
+        capture.session_id,
+        capture.advertiser_id,
+        capture.event_id,
+    )
 
     asyncio.create_task(capture_service.run_capture(capture.id))
 
@@ -81,6 +84,7 @@ def get_capture(capture_id: int, db: Session = Depends(get_db)) -> CaptureRespon
         poll_interval_seconds=capture.poll_interval_seconds,
         status=capture.status,
         error_message=capture.error_message,
+        exported_at=capture.exported_at,
         summary=CaptureSummary(
             viewers_start=capture.viewers_start,
             viewers_peak=capture.viewers_peak,

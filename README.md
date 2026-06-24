@@ -18,6 +18,7 @@ Current MVP endpoints:
 - `GET /health`
 - `GET /version`
 - `POST /session/start`
+- `POST /session/end`
 - `GET /session/current`
 - `POST /captures`
 - `POST /capture`
@@ -107,6 +108,8 @@ Copy [.env.example](/Users/ethanvosburg/Documents/git/youtube_stats_puller/.env.
 APP_ENV=development
 DATABASE_URL=sqlite:///./youtube_stats.db
 YOUTUBE_API_KEY=
+GOOGLE_APPLICATION_CREDENTIALS=
+GOOGLE_SHEETS_ENABLED=false
 CAPTURE_WINDOW_SECONDS=60
 POLL_INTERVAL_SECONDS=15
 ```
@@ -119,8 +122,11 @@ POLL_INTERVAL_SECONDS=15
 Variable meanings:
 
 - `APP_ENV`: environment label only
+- `LOG_LEVEL`: stdout log level, usually `INFO`
 - `DATABASE_URL`: SQLite path for the app database
 - `YOUTUBE_API_KEY`: required for real capture polling
+- `GOOGLE_APPLICATION_CREDENTIALS`: optional path to a Google service account JSON file
+- `GOOGLE_SHEETS_ENABLED`: enables live Google Sheets writes when set to `true`
 - `CAPTURE_WINDOW_SECONDS`: total capture duration
 - `POLL_INTERVAL_SECONDS`: seconds between snapshots
 
@@ -188,6 +194,44 @@ Notes:
 - This app currently uses the public `videos.list` endpoint.
 - You do not need OAuth for the current MVP.
 - The app expects you to know the active `video_id` when starting a session.
+
+## Google Sheets Setup
+
+For live spreadsheet updates:
+
+1. Enable the Google Sheets API in Google Cloud.
+2. Create a service account.
+3. Download the service account JSON credentials.
+4. Share your target spreadsheet with the service account email as an editor.
+5. Set `GOOGLE_APPLICATION_CREDENTIALS` to the JSON file path.
+6. Set `GOOGLE_SHEETS_ENABLED=true`.
+
+For Docker Compose, put the service account JSON under `./secrets/` and set:
+
+```env
+GOOGLE_APPLICATION_CREDENTIALS=/app-secrets/service-account.json
+GOOGLE_SHEETS_ENABLED=true
+```
+
+The `secrets/` directory is gitignored.
+
+When starting a session, include the spreadsheet ID:
+
+```json
+{
+  "video_id": "YOUR_LIVE_VIDEO_ID",
+  "google_sheet_id": "YOUR_GOOGLE_SHEET_ID"
+}
+```
+
+The app ensures these tabs exist and writes to them:
+
+- `sessions`
+- `samples`
+- `captures`
+- `current`
+
+Your manually-created graph tab should reference `samples` and `captures`.
 
 ## Local Development Setup
 
@@ -358,6 +402,63 @@ Logs:
 make docker-logs
 ```
 
+## Logging
+
+The app logs to stdout, so Docker and Portainer collect the logs automatically.
+
+Useful events logged:
+
+- session start and end
+- capture created, started, completed, or failed
+- each stored sample
+- rejected capture requests when no session is active
+- Google Sheets write failures
+
+Local Docker logs:
+
+```bash
+make docker-logs
+```
+
+Portainer logs:
+
+- open the `youtube-stats-puller` container
+- select `Logs`
+- keep `LOG_LEVEL=INFO` unless you are troubleshooting
+
+## Portainer Deployment Notes
+
+Recommended Portainer setup:
+
+- Deploy as a Stack using [docker-compose.yml](/Users/ethanvosburg/Documents/git/youtube_stats_puller/docker-compose.yml).
+- Set environment variables in the Stack editor or Portainer env UI.
+- Persist `/app-data` with a named volume or bind mount.
+- Mount the Google service account JSON as read-only at `/app-secrets/service-account.json`.
+- Set `GOOGLE_APPLICATION_CREDENTIALS=/app-secrets/service-account.json`.
+- Do not expose port `8000` publicly unless you add authentication or network restrictions.
+
+Minimum environment variables:
+
+```env
+APP_ENV=production
+LOG_LEVEL=INFO
+YOUTUBE_API_KEY=your-youtube-api-key
+GOOGLE_SHEETS_ENABLED=true
+GOOGLE_APPLICATION_CREDENTIALS=/app-secrets/service-account.json
+CAPTURE_WINDOW_SECONDS=60
+POLL_INTERVAL_SECONDS=15
+```
+
+Production database path:
+
+```env
+DATABASE_URL=sqlite:////app-data/youtube_stats.db
+```
+
+Security note:
+
+- Put the service behind your LAN, VPN, reverse proxy with auth, or firewall rules. The `/capture` endpoint intentionally accepts repeated button presses, so it should not be open to the public internet.
+
 ## First-Time Run Checklist
 
 Before sending captures, confirm:
@@ -396,6 +497,16 @@ Current limitation:
 curl http://127.0.0.1:8000/session/current
 ```
 
+### 2.5. End the active session
+
+```bash
+curl -X POST http://127.0.0.1:8000/session/end
+```
+
+After ending a session, `POST /capture` returns `409` until a new session is started.
+
+If the session is attached to Google Sheets, the matching row in the `sessions` tab is updated with `status=ended` and `ended_at`.
+
 ### 3. Fire a capture
 
 You can use either endpoint:
@@ -421,7 +532,7 @@ curl -X POST http://127.0.0.1:8000/capture \
 Field meanings:
 
 - `advertiser_id`: internal sponsor/advertiser identifier
-- `event_id`: unique idempotency key for that fired event
+- `event_id`: optional external label for the fired event; generated if omitted
 - `ad_label`: optional human label for the ad
 - `note`: optional operator note
 
@@ -476,8 +587,8 @@ For Companion Generic HTTP:
 
 Important:
 
-- `event_id` must be unique per button fire
-- If you reuse the same `event_id`, the app returns the existing capture instead of creating a new one
+- every webhook call creates a new capture with a new numeric `id`
+- `event_id` may be reused if you want one fixed Companion button body; if omitted, the app generates one
 - Start the stream session before using the button, or the app returns `409 No active stream session`
 
 ## Data Stored

@@ -22,6 +22,7 @@ You need:
 - a valid `YOUTUBE_API_KEY`
 - the live YouTube `video_id`
 - the app running locally or in Docker
+- a Google Sheet ID if you want live graph updates
 
 If you are using 1Password, you also need:
 
@@ -121,7 +122,8 @@ Use the active YouTube live `video_id`.
 curl -X POST http://127.0.0.1:8000/session/start \
   -H "Content-Type: application/json" \
   -d '{
-    "video_id": "YOUR_LIVE_VIDEO_ID"
+    "video_id": "YOUR_LIVE_VIDEO_ID",
+    "google_sheet_id": "YOUR_GOOGLE_SHEET_ID"
   }'
 ```
 
@@ -162,6 +164,18 @@ Expected result:
 curl http://127.0.0.1:8000/captures/1
 ```
 
+### 7. End the stream session
+
+When the stream is over:
+
+```bash
+curl -X POST http://127.0.0.1:8000/session/end
+```
+
+After this, capture requests return `409 No active stream session` until you start a new session.
+
+If the session is attached to Google Sheets, the `sessions` tab updates the same session row with `status=ended` and an `ended_at` timestamp.
+
 Important fields:
 
 - `status`
@@ -198,7 +212,8 @@ Example body:
 
 Rules:
 
-- `event_id` should be unique for each ad fire
+- every webhook call creates a new capture with a new numeric `id`
+- `event_id` is optional, generated if omitted, and may be reused for a fixed Companion button
 - you must start a session before using the button
 
 ## 1Password Example
@@ -221,6 +236,32 @@ or:
 make docker-up-op
 ```
 
+## Google Sheets Live Graphs
+
+If you attach a `google_sheet_id` when starting a session, the app writes to:
+
+- `sessions`
+- `samples`
+- `captures`
+- `current`
+
+Build your manual graph tab from `samples` for live points and `captures` for final sponsor summaries.
+
+To enable writing, set these in `.env`:
+
+```env
+GOOGLE_APPLICATION_CREDENTIALS=/path/to/service-account.json
+GOOGLE_SHEETS_ENABLED=true
+```
+
+The Google Sheet must be shared with the service account email as an editor.
+
+For Docker Compose, place the JSON file under `./secrets/` and use:
+
+```env
+GOOGLE_APPLICATION_CREDENTIALS=/app-secrets/service-account.json
+```
+
 ## Common Problems
 
 ### Health check fails
@@ -231,6 +272,23 @@ Fix:
 
 - start it again with `make run` or `make docker-up`
 - check logs if using Docker: `make docker-logs`
+
+## Logs
+
+The app logs to stdout. In Portainer, open the container and select `Logs`.
+
+Useful log lines include:
+
+- `started session`
+- `ended session`
+- `created capture`
+- `started capture`
+- `stored sample`
+- `completed capture`
+- `failed capture`
+- `failed sheets write`
+
+Keep `LOG_LEVEL=INFO` for normal use.
 
 ### `No active stream session`
 
