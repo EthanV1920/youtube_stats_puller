@@ -1,6 +1,6 @@
 [project]
 name = "youtube-stats-puller"
-version = "0.2.0"
+version = "0.2.1"
 description = "Capture YouTube live stats around sponsor ad events."
 readme = "README.md"
 requires-python = ">=3.12"

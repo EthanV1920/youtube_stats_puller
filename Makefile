@@ -5,7 +5,7 @@ PYTEST := $(VENV)/bin/pytest
 UVICORN := $(VENV)/bin/uvicorn
 COMPOSE := docker compose
 
-VERSION := 0.2.0
+VERSION := 0.2.1
 
 .PHONY: help init-env setup install run run-op test clean package docker-build docker-up docker-up-op docker-down docker-logs
 

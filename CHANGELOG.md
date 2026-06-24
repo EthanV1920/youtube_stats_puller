@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.1 - 2026-06-23
+
+### Security
+
+- Suppress `httpx` and `httpcore` INFO logs so request query strings cannot expose API keys in Docker or Portainer logs
+
 ## 0.2.0 - 2026-06-23
 
 ### Added
