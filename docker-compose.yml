@@ -4,17 +4,17 @@ services:
       context: .
     container_name: youtube-stats-puller
     ports:
-      - "8000:8000"
+      - "${HOST_PORT:-8008}:8000"
     environment:
-      APP_ENV: ${APP_ENV:-development}
+      APP_ENV: ${APP_ENV:-production}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       DATABASE_URL: sqlite:////app-data/youtube_stats.db
       YOUTUBE_API_KEY: ${YOUTUBE_API_KEY:-}
-      GOOGLE_APPLICATION_CREDENTIALS: ${GOOGLE_APPLICATION_CREDENTIALS:-}
-      GOOGLE_SHEETS_ENABLED: ${GOOGLE_SHEETS_ENABLED:-false}
+      GOOGLE_APPLICATION_CREDENTIALS: ${GOOGLE_APPLICATION_CREDENTIALS:-/app-secrets/service-account.json}
+      GOOGLE_SHEETS_ENABLED: ${GOOGLE_SHEETS_ENABLED:-true}
       CAPTURE_WINDOW_SECONDS: ${CAPTURE_WINDOW_SECONDS:-60}
       POLL_INTERVAL_SECONDS: ${POLL_INTERVAL_SECONDS:-15}
     volumes:
-      - ./.data:/app-data
-      - ./secrets:/app-secrets:ro
+      - ${HOST_DATA_PATH:-/opt/youtube-stats-puller/data}:/app-data
+      - ${HOST_SECRETS_PATH:-/opt/youtube-stats-puller/secrets}:/app-secrets:ro
     restart: unless-stopped

@@ -88,8 +88,8 @@ make docker-up-op
 
 The API will come up on:
 
-- `http://127.0.0.1:8000`
-- docs: `http://127.0.0.1:8000/docs`
+- `http://127.0.0.1:8008`
+- docs: `http://127.0.0.1:8008/docs`
 
 ## Project Layout
 
@@ -105,11 +105,15 @@ The API will come up on:
 Copy [.env.example](/Users/ethanvosburg/Documents/git/youtube_stats_puller/.env.example) to `.env` and fill it in.
 
 ```env
-APP_ENV=development
-DATABASE_URL=sqlite:///./youtube_stats.db
+APP_ENV=production
+LOG_LEVEL=INFO
+HOST_PORT=8008
+HOST_DATA_PATH=/opt/youtube-stats-puller/data
+HOST_SECRETS_PATH=/opt/youtube-stats-puller/secrets
+DATABASE_URL=sqlite:////app-data/youtube_stats.db
 YOUTUBE_API_KEY=
-GOOGLE_APPLICATION_CREDENTIALS=
-GOOGLE_SHEETS_ENABLED=false
+GOOGLE_APPLICATION_CREDENTIALS=/app-secrets/service-account.json
+GOOGLE_SHEETS_ENABLED=true
 CAPTURE_WINDOW_SECONDS=60
 POLL_INTERVAL_SECONDS=15
 ```
@@ -123,6 +127,9 @@ Variable meanings:
 
 - `APP_ENV`: environment label only
 - `LOG_LEVEL`: stdout log level, usually `INFO`
+- `HOST_PORT`: host port published by Docker Compose
+- `HOST_DATA_PATH`: host directory mounted to `/app-data`
+- `HOST_SECRETS_PATH`: host directory mounted to `/app-secrets`
 - `DATABASE_URL`: SQLite path for the app database
 - `YOUTUBE_API_KEY`: required for real capture polling
 - `GOOGLE_APPLICATION_CREDENTIALS`: optional path to a Google service account JSON file
@@ -206,7 +213,7 @@ For live spreadsheet updates:
 5. Set `GOOGLE_APPLICATION_CREDENTIALS` to the JSON file path.
 6. Set `GOOGLE_SHEETS_ENABLED=true`.
 
-For Docker Compose, put the service account JSON under `./secrets/` and set:
+For Docker Compose, put the service account JSON at `/opt/youtube-stats-puller/secrets/service-account.json` on the Docker host and set:
 
 ```env
 GOOGLE_APPLICATION_CREDENTIALS=/app-secrets/service-account.json
@@ -350,22 +357,22 @@ docker build -t youtube-stats-puller .
 
 ```bash
 docker run --rm \
-  -p 8000:8000 \
+  -p 8008:8000 \
   --env-file .env \
-  -v "$(pwd):/app-data" \
+  -v "/opt/youtube-stats-puller/data:/app-data" \
+  -v "/opt/youtube-stats-puller/secrets:/app-secrets:ro" \
   youtube-stats-puller
 ```
 
 Important note about the database path:
 
-- The default `DATABASE_URL=sqlite:///./youtube_stats.db` writes inside the container working directory.
-- If you want the SQLite file to persist cleanly outside the container, point `DATABASE_URL` at a mounted path such as:
+- The default Docker `DATABASE_URL=sqlite:////app-data/youtube_stats.db` writes to the mounted data directory.
+- On the Docker host, that is `/opt/youtube-stats-puller/data/youtube_stats.db` unless you override `HOST_DATA_PATH`.
+- The Google service account JSON should be at `/opt/youtube-stats-puller/secrets/service-account.json` unless you override `HOST_SECRETS_PATH`.
 
 ```env
 DATABASE_URL=sqlite:////app-data/youtube_stats.db
 ```
-
-Then use the `-v "$(pwd):/app-data"` mount shown above.
 
 ## Docker Compose Setup
 
@@ -373,9 +380,10 @@ The repo includes [docker-compose.yml](/Users/ethanvosburg/Documents/git/youtube
 
 Behavior:
 
-- maps port `8000:8000`
+- maps host port `8008` to container port `8000`
 - reads environment variables from the shell running `docker compose`
-- stores the SQLite database in `./.data/youtube_stats.db`
+- stores the SQLite database in `/opt/youtube-stats-puller/data/youtube_stats.db`
+- mounts secrets from `/opt/youtube-stats-puller/secrets` to `/app-secrets`
 - restarts automatically unless stopped
 
 Start:
@@ -432,16 +440,20 @@ Recommended Portainer setup:
 
 - Deploy as a Stack using [docker-compose.yml](/Users/ethanvosburg/Documents/git/youtube_stats_puller/docker-compose.yml).
 - Set environment variables in the Stack editor or Portainer env UI.
-- Persist `/app-data` with a named volume or bind mount.
-- Mount the Google service account JSON as read-only at `/app-secrets/service-account.json`.
+- Persist `/opt/youtube-stats-puller/data` as the host directory for `/app-data`.
+- Mount `/opt/youtube-stats-puller/secrets` as the host directory for `/app-secrets`.
+- Put the Google service account JSON at `/opt/youtube-stats-puller/secrets/service-account.json`.
 - Set `GOOGLE_APPLICATION_CREDENTIALS=/app-secrets/service-account.json`.
-- Do not expose port `8000` publicly unless you add authentication or network restrictions.
+- Do not expose host port `8008` publicly unless you add authentication or network restrictions.
 
 Minimum environment variables:
 
 ```env
 APP_ENV=production
 LOG_LEVEL=INFO
+HOST_PORT=8008
+HOST_DATA_PATH=/opt/youtube-stats-puller/data
+HOST_SECRETS_PATH=/opt/youtube-stats-puller/secrets
 YOUTUBE_API_KEY=your-youtube-api-key
 GOOGLE_SHEETS_ENABLED=true
 GOOGLE_APPLICATION_CREDENTIALS=/app-secrets/service-account.json
@@ -513,6 +525,8 @@ You can use either endpoint:
 
 - `POST /captures`
 - `POST /capture`
+- `GET /capture/quick`, URL-only convenience endpoint for the normal capture window
+- `GET /capture/once`, URL-only convenience endpoint for one immediate reading
 
 Companion will likely use `POST /capture`.
 
@@ -541,6 +555,28 @@ Expected result:
 - `202 Accepted`
 - Response includes the capture `id`
 - The background job starts immediately
+
+URL-only examples:
+
+```bash
+curl "http://127.0.0.1:8000/capture/quick?advertiser_id=hoka&event_id=WSER2026&ad_label=30sec%20fly%20ad&note=none"
+```
+
+Use `/capture/quick` when an ad starts. It uses the configured capture window and polling interval.
+
+```bash
+curl "http://127.0.0.1:8000/capture/once?advertiser_id=hoka&event_id=WSER2026&ad_label=single%20reading&note=none"
+```
+
+Use `/capture/once` when you only want one immediate YouTube reading. It creates a normal capture row with `window_seconds=0`, records one sample, updates Google Sheets if configured, and completes without waiting for the normal one-minute window.
+
+For a browser, Stream Deck, or a Companion action that only accepts one URL, use:
+
+```text
+http://YOUR_HOST:8008/capture/quick?advertiser_id=hoka&event_id=WSER2026&ad_label=30sec%20fly%20ad&note=none
+```
+
+Spaces must be URL encoded as `%20`.
 
 ### 4. Check capture status
 
@@ -572,7 +608,7 @@ Current recommended button flow:
 For Companion Generic HTTP:
 
 - Method: `POST`
-- URL: `http://YOUR_HOST:8000/capture`
+- URL: `http://YOUR_HOST:8008/capture`
 - Header: `Content-Type: application/json`
 - Body:
 

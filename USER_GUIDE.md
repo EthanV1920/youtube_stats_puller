@@ -158,6 +158,22 @@ Expected result:
 - response code `202`
 - a returned capture `id`
 
+If you need a single URL instead of a JSON POST, use the convenience endpoint:
+
+```text
+http://YOUR_HOST:8008/capture/quick?advertiser_id=hoka&event_id=WSER2026&ad_label=30sec%20fly%20ad&note=none
+```
+
+That starts the normal capture window using your configured duration and polling interval.
+
+If you only want one immediate reading, use:
+
+```text
+http://YOUR_HOST:8008/capture/once?advertiser_id=hoka&event_id=WSER2026&ad_label=single%20reading&note=none
+```
+
+`/capture/once` still creates a capture row, writes one sample, updates Google Sheets if configured, and then completes. Use `%20` for spaces in URL values.
+
 ### 6. Check the capture result
 
 ```bash
@@ -196,7 +212,7 @@ Use the Companion button to do two things:
 Suggested webhook settings:
 
 - Method: `POST`
-- URL: `http://YOUR_HOST:8000/capture`
+- URL: `http://YOUR_HOST:8008/capture`
 - Header: `Content-Type: application/json`
 
 Example body:
@@ -215,6 +231,14 @@ Rules:
 - every webhook call creates a new capture with a new numeric `id`
 - `event_id` is optional, generated if omitted, and may be reused for a fixed Companion button
 - you must start a session before using the button
+
+If your Companion action is easier to run as a single URL, use:
+
+```text
+http://YOUR_HOST:8008/capture/quick?advertiser_id=redbull&event_id=stream-2026-06-22-redbull-01&ad_label=30s%20mid-roll&note=boss%20fight%20ad%20read
+```
+
+For a one-sample check button, use `/capture/once` with the same query fields.
 
 ## 1Password Example
 
@@ -250,13 +274,13 @@ Build your manual graph tab from `samples` for live points and `captures` for fi
 To enable writing, set these in `.env`:
 
 ```env
-GOOGLE_APPLICATION_CREDENTIALS=/path/to/service-account.json
+GOOGLE_APPLICATION_CREDENTIALS=/app-secrets/service-account.json
 GOOGLE_SHEETS_ENABLED=true
 ```
 
 The Google Sheet must be shared with the service account email as an editor.
 
-For Docker Compose, place the JSON file under `./secrets/` and use:
+For Docker Compose, place the JSON file at `/opt/youtube-stats-puller/secrets/service-account.json` on the Docker host and use:
 
 ```env
 GOOGLE_APPLICATION_CREDENTIALS=/app-secrets/service-account.json
